@@ -25,7 +25,13 @@ describe('formatMetric', () => {
     expect(formatMetric(0.042, 'cores', i18n)).toBe('42 mCPU');
     expect(formatMetric(1.5, 'cores', i18n)).toBe('1.50 CPU');
     expect(formatMetric(256 * 1024 ** 2, 'bytes', i18n)).toBe('256 MiB');
-    expect(formatMetric(0, 'bytes', i18n)).toBe('0 MiB');
+    expect(formatMetric(0, 'bytes', i18n)).toBe('0 B');
+    expect(formatMetric(512, 'bytes', i18n)).toBe('512 B');
+    expect(formatMetric(1024, 'bytes', i18n)).toBe('1.0 KiB');
+    expect(formatMetric(1536, 'bytes', i18n)).toBe('1.5 KiB');
+    expect(formatMetric(10 * 1024, 'bytes', i18n)).toBe('10 KiB');
+    expect(formatMetric(1024 ** 2, 'bytes', i18n)).toBe('1.0 MiB');
+    expect(formatMetric(1024 ** 3, 'bytes', i18n)).toBe('1.0 GiB');
     expect(formatMetric(3.25, 'perSecond', i18n)).toBe('3.3/s');
     expect(formatMetric(42.4, 'perSecond', i18n)).toBe('42/s');
     expect(formatMetric(0.0123, 'seconds', i18n)).toBe('12 ms');
