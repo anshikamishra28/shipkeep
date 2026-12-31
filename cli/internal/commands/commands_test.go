@@ -519,7 +519,7 @@ func TestHelpIsShownWhenItIsAsked(t *testing.T) {
 	}
 	for _, arg := range []string{"help", "-h", "--help"} {
 		h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
-		if code := h.run(arg); code != 0 || h.err.Len() != 0 {
+		if code := h.run(arg); code != 0 || h.out.String() != usage || h.err.Len() != 0 {
 			t.Errorf("%s: exit %d, stderr %q", arg, code, h.err)
 			continue
 		}
