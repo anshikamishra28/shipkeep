@@ -317,6 +317,13 @@ func (a *App) backupList(ctx context.Context, args []string) error {
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
 	}
+	if len(backups.Items) == 0 {
+		message := "No backups in this environment."
+		if *of != "" || *volume != "" || *deleted || *kind != "" {
+			message = "No backups match these filters."
+		}
+		_, _ = fmt.Fprintln(a.Err, message)
+	}
 	if backups.Truncated {
 		_, _ = fmt.Fprintf(a.Err, "Only the %d latest are shown.\n", len(backups.Items))
 	}

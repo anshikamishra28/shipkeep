@@ -81,6 +81,67 @@ func listOf(items ...any) map[string]any {
 	return map[string]any{"items": items, "truncated": false}
 }
 
+func TestBackupListEmptyWithoutFilters(t *testing.T) {
+	t.Parallel()
+	h := backupServer(t, nil, map[string][]any{"GET " + base + "/backups": {listOf()}})
+	if code := h.run(backupArgs("list")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	if got, want := strings.Join(strings.Fields(h.out.String()), " "), "KIND NAME APPLICATION ASKED BY SIZE ID STATE"; got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+	if got, want := h.err.String(), "No backups in this environment.\n"; got != want {
+		t.Fatalf("stderr = %q, want %q", got, want)
+	}
+}
+
+func TestBackupListEmptyWithDeletedAndKindFilters(t *testing.T) {
+	t.Parallel()
+	h := backupServer(t, nil, map[string][]any{"GET " + base + "/backups?deleted=true&subject=volume": {listOf()}})
+	if code := h.run(backupArgs("list", "--deleted", "--kind", "volume")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	if got, want := strings.Join(strings.Fields(h.out.String()), " "), "KIND NAME APPLICATION ASKED BY SIZE ID STATE"; got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+	if got, want := h.err.String(), "No backups match these filters.\n"; got != want {
+		t.Fatalf("stderr = %q, want %q", got, want)
+	}
+}
+
+func TestBackupListEmptyWithVolumeFilter(t *testing.T) {
+	t.Parallel()
+	h := backupServer(t, nil, map[string][]any{"GET " + base + "/volumes/" + volume1 + "/backups": {listOf()}})
+	if code := h.run(backupArgs("list", "--volume", volume1)...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	if got, want := strings.Join(strings.Fields(h.out.String()), " "), "KIND NAME APPLICATION ASKED BY SIZE ID STATE"; got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+	if got, want := h.err.String(), "No backups match these filters.\n"; got != want {
+		t.Fatalf("stderr = %q, want %q", got, want)
+	}
+}
+
+func TestBackupListPopulatedOutputHasNoEmptyMessage(t *testing.T) {
+	t.Parallel()
+	h := backupServer(t, nil, map[string][]any{"GET " + base + "/backups": {listOf(aBackup("succeeded", nil))}})
+	if code := h.run(backupArgs("list")...); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.err.String())
+	}
+	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
+	for index := range lines {
+		lines[index] = strings.Join(strings.Fields(lines[index]), " ")
+	}
+	want := "KIND NAME APPLICATION ASKED BY SIZE ID STATE\ndatabase orders-db - 2026-12-19 02:00 UTC schedule - " + backup1 + " succeeded"
+	if got := strings.Join(lines, "\n"); got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+	if got := h.err.String(); got != "" {
+		t.Fatalf("stderr = %q", got)
+	}
+}
+
 // The API may send a time with its own offset or in Z: the list shows the moment in UTC, so the
 // same instant always prints the same minute, and the day it prints is the day it happened.
 func TestBackupsAreListedInUTCWhateverTheOffset(t *testing.T) {
