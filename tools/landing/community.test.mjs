@@ -58,7 +58,7 @@ test('count the last 31 days by account id, not PRs opened or updated', () => {
     { ...pr('Bot', 90, 90), user: { type: 'Bot' } },
     pr('bad/name', 32, 10),
   ]);
-  const { authors, changes, people, merged: total } = summarize(list([]), merged, now);
+  const { authors, changes, merged: total } = summarize(list([]), merged, now);
   assert.deepEqual(
     authors.map((p) => [p.who, p.count, p.ids]),
     [
@@ -68,18 +68,20 @@ test('count the last 31 days by account id, not PRs opened or updated', () => {
       ['D', 1, [6]],
     ],
   );
-  assert.deepEqual([people, total], [4, 5]);
+  assert.equal(total, 5);
   assert.equal(changes[0].id, 8);
   assert.equal(changes.at(-1).id, 4);
 });
 
-test('a long crew is cut to the containers of the page, and still counted whole', () => {
+test('everyone who had a pull request merged is in the crew, with three numbers at most', async () => {
   const many = Array.from({ length: 14 }, (_, i) => pr('u' + i, i + 1, i + 1));
   const busy = Array.from({ length: 5 }, (_, i) => pr('busy', 99, 50 + i));
-  const { authors, people } = summarize(list([]), list([...many, ...busy]), now);
-  assert.equal(authors.length, 11);
-  assert.equal(people, 15);
+  const { authors } = summarize(list([]), list([...many, ...busy]), now);
+  assert.equal(authors.length, 15);
   assert.deepEqual([authors[0].count, authors[0].ids.length], [5, 3]);
+  const picture = () => new Response('image', { headers: { 'Content-Type': 'image/png' } });
+  for (const { userId } of authors)
+    assert.ok(await avatar(String(userId), { authors }, picture), 'picture of ' + userId);
 });
 
 test('count limits are explicit and partial GitHub searches are not presented as complete', () => {

@@ -17742,13 +17742,113 @@
           "applications"
         ]
       },
+      "ServingDeploymentDto": {
+        "type": "object",
+        "properties": {
+          "stop": {
+            "type": "boolean",
+            "description": "True when it stopped the application: nothing serves."
+          },
+          "maintenance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "enter",
+              "leave",
+              null
+            ],
+            "description": "Set when it was a maintenance change (ADR 0025): after `enter` the application shows the maintenance page. Null otherwise."
+          }
+        },
+        "required": [
+          "stop",
+          "maintenance"
+        ]
+      },
+      "ListedApplicationDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "image",
+              "git"
+            ]
+          },
+          "repository": {
+            "description": "With source git: the repository whose shipkeep.yml is the application's configuration.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationRepositoryDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "configSha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "serving": {
+            "description": "The latest successful deployment, however many ended otherwise since: whether the application is live, stopped or in maintenance. Null while none has succeeded.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServingDeploymentDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "source",
+          "repository",
+          "config",
+          "configSha",
+          "createdBy",
+          "createdAt",
+          "updatedAt",
+          "serving"
+        ]
+      },
       "ApplicationListDto": {
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ApplicationDto"
+              "$ref": "#/components/schemas/ListedApplicationDto"
             }
           }
         },

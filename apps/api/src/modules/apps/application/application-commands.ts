@@ -39,6 +39,7 @@ import {
   domainDns,
   domainReach,
   type DomainReach,
+  type ListedApplication,
 } from '../domain/application';
 import { CERTIFICATE_STALE_MS, type DomainCertificate } from '../domain/certificates';
 import { domainsReleased } from '../domain/domain-events';
@@ -317,7 +318,7 @@ export class ApplicationCommands {
     });
   }
 
-  list(context: SecurityContext, target: ApplicationTarget): Promise<Application[]> {
+  list(context: SecurityContext, target: ApplicationTarget): Promise<ListedApplication[]> {
     return this.scoped(context, 'environment.read', target, () => this.store.list(target));
   }
 

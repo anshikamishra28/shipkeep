@@ -21,7 +21,9 @@ import type {
   ApplicationHost,
   ApplicationRepository,
   ApplicationTarget,
+  ListedApplication,
   PendingConfigFile,
+  ServingDeployment,
 } from '../domain/application';
 import { runsControlPlane } from '../../fleet/domain/control-plane-upgrade';
 import type { NodeFacts, NodeStatus } from '../../fleet/domain/node';
@@ -512,13 +514,32 @@ export class PrismaApplicationStore implements ApplicationStore {
       : undefined;
   }
 
-  async list(target: ApplicationTarget): Promise<Application[]> {
+  async list(target: ApplicationTarget): Promise<ListedApplication[]> {
     const rows = await this.database.client.application.findMany({
       where: target,
+      include: {
+        deployments: {
+          where: { state: 'succeeded' },
+          orderBy: [{ finishedAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { planStop: true, planMaintenance: true },
+        },
+      },
       orderBy: { name: 'asc' },
       take: MAX_LISTED,
     });
-    return rows.map(application);
+    return rows.map(({ deployments, ...row }) => {
+      const serving = deployments.at(0);
+      return {
+        ...application(row),
+        serving: serving
+          ? {
+              stop: serving.planStop,
+              maintenance: serving.planMaintenance as ServingDeployment['maintenance'],
+            }
+          : null,
+      };
+    });
   }
 }
 

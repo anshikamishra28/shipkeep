@@ -3,7 +3,12 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { AuditApi, type AuditEvent } from '../audit/audit-api';
 import { DatabaseApi, type PlacedDatabase } from '../data/database-api';
 import { VolumeApi } from '../data/volume-api';
-import { DeliveryApi, type Deployment, type EnvironmentVolume } from '../delivery/delivery-api';
+import {
+  DeliveryApi,
+  type Deployment,
+  type EnvironmentVolume,
+  type ListedApplication,
+} from '../delivery/delivery-api';
 import { FleetApi, type FleetNode, type ServerVolume } from '../fleet/fleet-api';
 
 import { WorkspaceApi } from './workspace-api';
@@ -21,6 +26,8 @@ export interface ApplicationRow {
   /** The image it runs, when built from one. */
   readonly image: string | null;
   readonly link: readonly string[];
+  /** Its latest successful deployment. */
+  readonly serving: ListedApplication['serving'];
   /** Most recent first. */
   readonly deployments: readonly Deployment[];
 }
@@ -158,6 +165,7 @@ export class OverviewStore {
             'applications',
             application.id,
           ],
+          serving: application.serving,
           deployments: await this.delivery.deployments(ref, application.id),
         })),
     );

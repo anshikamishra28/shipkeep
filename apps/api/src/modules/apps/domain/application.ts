@@ -98,6 +98,19 @@ export interface Application extends ApplicationTarget {
   readonly updatedAt: Date;
 }
 
+/** What an application's latest successful deployment did: it says what the application does now. */
+export interface ServingDeployment {
+  /** It stopped the application: nothing serves. */
+  readonly stop: boolean;
+  /** A maintenance change (ADR 0025): `enter` shows the maintenance page until `leave`. */
+  readonly maintenance: 'enter' | 'leave' | null;
+}
+
+export interface ListedApplication extends Application {
+  /** Null while no deployment of it has succeeded. */
+  readonly serving: ServingDeployment | null;
+}
+
 /** A validated configuration for an image application, with its canonical serialization. */
 export interface ApplicationConfig {
   readonly name: string;

@@ -11,21 +11,37 @@ import { PaletteIndex } from './palette-index';
 const ORG = 'org-1';
 
 describe('palette index (#271)', () => {
-  function setup(overrides: { members?: () => Promise<unknown>; nodes?: () => Promise<unknown> }) {
+  function setup(overrides: {
+    projects?: (organizationId: string) => Promise<unknown>;
+    environments?: (organizationId: string, projectId: string) => Promise<unknown>;
+    applications?: (ref: {
+      organizationId: string;
+      projectId: string;
+      environmentId: string;
+    }) => Promise<unknown>;
+    members?: (organizationId: string, cursor?: string) => Promise<unknown>;
+    nodes?: () => Promise<unknown>;
+  }) {
     const forbidden = () => Promise.reject(new IdentityRequestError(404));
     const workspace = {
-      projects: vi.fn(() =>
-        Promise.resolve([
-          { id: 'p1', name: 'Demo' },
-          { id: 'p2', name: 'Hidden' },
-        ]),
+      projects: vi.fn(
+        overrides.projects ??
+          (() =>
+            Promise.resolve([
+              { id: 'p1', name: 'Demo' },
+              { id: 'p2', name: 'Hidden' },
+            ])),
       ),
-      environments: vi.fn((_org: string, project: string) =>
-        project === 'p1' ? Promise.resolve([{ id: 'e1', name: 'production' }]) : forbidden(),
+      environments: vi.fn(
+        overrides.environments ??
+          ((_org: string, project: string) =>
+            project === 'p1' ? Promise.resolve([{ id: 'e1', name: 'production' }]) : forbidden()),
       ),
     };
     const delivery = {
-      applications: vi.fn(() => Promise.resolve([{ id: 'a1', name: 'storefront' }])),
+      applications: vi.fn(
+        overrides.applications ?? (() => Promise.resolve([{ id: 'a1', name: 'storefront' }])),
+      ),
     };
     const fleet = {
       nodes: vi.fn(
@@ -73,5 +89,178 @@ describe('palette index (#271)', () => {
     const forbidden = () => Promise.reject(new IdentityRequestError(403));
     const entries = await setup({ members: forbidden, nodes: forbidden }).load(ORG);
     expect(entries.map((e) => e.label)).toEqual(['production', 'storefront']);
+  });
+
+  it('stops paginating members when a cursor repeats immediately, keeping other entries', async () => {
+    const calls: Array<string | undefined> = [];
+    const index = setup({
+      members: (_org, cursor) => {
+        calls.push(cursor);
+        return Promise.resolve(
+          cursor === undefined
+            ? { items: [{ email: 'ada@example.com' }], nextCursor: 'A' }
+            : { items: [{ email: 'grace@example.com' }], nextCursor: 'A' },
+        );
+      },
+    });
+
+    const entries = await index.load(ORG);
+    expect(calls).toEqual([undefined, 'A']);
+    expect(entries.map((e) => e.label)).toEqual([
+      'production',
+      'storefront',
+      'node16',
+      'ada@example.com',
+      'grace@example.com',
+    ]);
+  });
+
+  it('stops on a longer cursor cycle A -> B -> A and starts fresh on the next load', async () => {
+    const calls: Array<string | undefined> = [];
+    const index = setup({
+      members: (_org, cursor) => {
+        calls.push(cursor);
+        if (cursor === undefined) {
+          return Promise.resolve({ items: [{ email: 'one@example.com' }], nextCursor: 'A' });
+        }
+        if (cursor === 'A') {
+          return Promise.resolve({ items: [{ email: 'two@example.com' }], nextCursor: 'B' });
+        }
+        return Promise.resolve({ items: [{ email: 'three@example.com' }], nextCursor: 'A' });
+      },
+    });
+
+    const first = await index.load(ORG);
+    expect(calls).toEqual([undefined, 'A', 'B']);
+    expect(first.map((e) => e.label)).toEqual([
+      'production',
+      'storefront',
+      'node16',
+      'one@example.com',
+      'two@example.com',
+      'three@example.com',
+    ]);
+
+    calls.length = 0;
+    const second = await index.load(ORG);
+    expect(calls).toEqual([undefined, 'A', 'B']);
+    expect(second.map((e) => e.label)).toEqual(first.map((e) => e.label));
+  });
+
+  it('reads until nextCursor is null and enforces the five-page cap on fresh cursors', async () => {
+    const normalCalls: Array<string | undefined> = [];
+    const normalEntries = await setup({
+      members: (_org, cursor) => {
+        normalCalls.push(cursor);
+        return Promise.resolve(
+          cursor === undefined
+            ? { items: [{ email: 'first@example.com' }], nextCursor: 'p2' }
+            : { items: [{ email: 'second@example.com' }], nextCursor: null },
+        );
+      },
+    }).load(ORG);
+    expect(normalCalls).toEqual([undefined, 'p2']);
+    expect(normalEntries.map((e) => e.label)).toEqual([
+      'production',
+      'storefront',
+      'node16',
+      'first@example.com',
+      'second@example.com',
+    ]);
+
+    TestBed.resetTestingModule();
+
+    const cappedCalls: Array<string | undefined> = [];
+    const cappedEntries = await setup({
+      members: (_org, cursor) => {
+        const page = cappedCalls.length;
+        cappedCalls.push(cursor);
+        return Promise.resolve({
+          items: [{ email: `member-${String(page)}@example.com` }],
+          nextCursor: `c${String(page + 1)}`,
+        });
+      },
+    }).load(ORG);
+    expect(cappedCalls).toEqual([undefined, 'c1', 'c2', 'c3', 'c4']);
+    expect(cappedEntries.map((e) => e.label)).toEqual([
+      'production',
+      'storefront',
+      'node16',
+      'member-0@example.com',
+      'member-1@example.com',
+      'member-2@example.com',
+      'member-3@example.com',
+      'member-4@example.com',
+    ]);
+  });
+
+  it('caps environment and application lookups at 60 across projects', async () => {
+    const firstEnvs = Array.from({ length: 35 }, (_, i) => ({
+      id: `env-${String(i + 1)}`,
+      name: `env-${String(i + 1)}`,
+    }));
+    const secondEnvs = Array.from({ length: 26 }, (_, i) => ({
+      id: `env-${String(i + 36)}`,
+      name: `env-${String(i + 36)}`,
+    }));
+    const refs: Array<{ organizationId: string; projectId: string; environmentId: string }> = [];
+    const index = setup({
+      projects: () =>
+        Promise.resolve([
+          { id: 'p1', name: 'Alpha' },
+          { id: 'p2', name: 'Beta' },
+        ]),
+      environments: (_org, projectId) =>
+        Promise.resolve(projectId === 'p1' ? firstEnvs : secondEnvs),
+      applications: (ref) => {
+        refs.push(ref);
+        return Promise.resolve([
+          { id: `app-${ref.environmentId}`, name: `app-${ref.environmentId}` },
+        ]);
+      },
+    });
+
+    const entries = await index.load(ORG);
+
+    expect(refs).toHaveLength(60);
+    expect(new Set(refs.map((r) => r.environmentId)).size).toBe(60);
+    expect(refs).toEqual([
+      ...firstEnvs.map((env) => ({
+        organizationId: ORG,
+        projectId: 'p1',
+        environmentId: env.id,
+      })),
+      ...secondEnvs.slice(0, 25).map((env) => ({
+        organizationId: ORG,
+        projectId: 'p2',
+        environmentId: env.id,
+      })),
+    ]);
+
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        label: 'env-60',
+        detail: 'Beta',
+        link: ['/orgs', ORG, 'projects', 'p2', 'environments', 'env-60'],
+      }),
+    );
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        label: 'app-env-60',
+        detail: 'Beta · env-60',
+        link: [
+          '/orgs',
+          ORG,
+          'projects',
+          'p2',
+          'environments',
+          'env-60',
+          'applications',
+          'app-env-60',
+        ],
+      }),
+    );
+    expect(refs.some((r) => r.environmentId === 'env-61')).toBe(false);
+    expect(entries.some((e) => e.label === 'env-61' || e.label === 'app-env-61')).toBe(false);
   });
 });

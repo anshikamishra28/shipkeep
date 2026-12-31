@@ -71,6 +71,221 @@ describe('observationChanges', () => {
     expect(observationChanges([allocation(null)], [foreign], NOW)).toEqual([]);
     expect(observationChanges([], [running], NOW)).toEqual([]);
   });
+
+  it('writes nothing before the refresh interval after a missing replica returns', () => {
+    const t0 = NOW;
+    const [seen] = observationChanges([allocation(null)], [running], t0);
+    expect(seen).toMatchObject({ state: 'running', stopReason: null, from: null, changed: true });
+
+    const tMissing = new Date(t0.getTime() + 10_000);
+    const afterSeen = allocation({ state: seen.state, stopReason: seen.stopReason, observedAt: t0 });
+    const missingChanges = observationChanges([afterSeen], [], tMissing);
+    expect(missingChanges).toEqual([
+      {
+        allocationId: 'a1',
+        owner: { applicationId: 'app' },
+        environmentId: 'env',
+        container: 'sk-web-1',
+        containerId: null,
+        state: 'missing',
+        stopReason: null,
+        from: 'running',
+        changed: true,
+      },
+    ]);
+    const [missing] = missingChanges;
+
+    const tReturn = new Date(tMissing.getTime() + 10_000);
+    const replacement: ReportedContainer = { ...running, containerId: 'e'.repeat(64) };
+    const afterMissing = allocation({
+      state: missing.state,
+      stopReason: missing.stopReason,
+      observedAt: tMissing,
+    });
+    const returnChanges = observationChanges([afterMissing], [replacement], tReturn);
+    expect(returnChanges).toEqual([
+      {
+        allocationId: 'a1',
+        owner: { applicationId: 'app' },
+        environmentId: 'env',
+        container: 'sk-web-1',
+        containerId: replacement.containerId,
+        state: 'running',
+        stopReason: null,
+        from: 'missing',
+        changed: true,
+      },
+    ]);
+    const [returned] = returnChanges;
+
+    // 59,999 ms after the return (79,999 ms after first sighting): still before refresh.
+    const afterReturn = allocation({
+      state: returned.state,
+      stopReason: returned.stopReason,
+      observedAt: tReturn,
+    });
+    expect(
+      observationChanges([afterReturn], [replacement], new Date(tReturn.getTime() + 59_999)),
+    ).toEqual([]);
+  });
+
+  it('refreshes at 60,000 ms from the return rather than from the first sighting', () => {
+    const t0 = NOW;
+    const [seen] = observationChanges([allocation(null)], [running], t0);
+
+    const tMissing = new Date(t0.getTime() + 10_000);
+    const missingChanges = observationChanges(
+      [allocation({ state: seen.state, stopReason: seen.stopReason, observedAt: t0 })],
+      [],
+      tMissing,
+    );
+    expect(missingChanges).toEqual([
+      {
+        allocationId: 'a1',
+        owner: { applicationId: 'app' },
+        environmentId: 'env',
+        container: 'sk-web-1',
+        containerId: null,
+        state: 'missing',
+        stopReason: null,
+        from: 'running',
+        changed: true,
+      },
+    ]);
+    const [missing] = missingChanges;
+
+    const tReturn = new Date(tMissing.getTime() + 10_000);
+    const replacement: ReportedContainer = { ...running, containerId: 'e'.repeat(64) };
+    const returnChanges = observationChanges(
+      [allocation({ state: missing.state, stopReason: missing.stopReason, observedAt: tMissing })],
+      [replacement],
+      tReturn,
+    );
+    expect(returnChanges).toEqual([
+      {
+        allocationId: 'a1',
+        owner: { applicationId: 'app' },
+        environmentId: 'env',
+        container: 'sk-web-1',
+        containerId: replacement.containerId,
+        state: 'running',
+        stopReason: null,
+        from: 'missing',
+        changed: true,
+      },
+    ]);
+    const [returned] = returnChanges;
+
+    const afterReturn = allocation({
+      state: returned.state,
+      stopReason: returned.stopReason,
+      observedAt: tReturn,
+    });
+    expect(
+      observationChanges([afterReturn], [replacement], new Date(tReturn.getTime() + 59_999)),
+    ).toEqual([]);
+    expect(
+      observationChanges([afterReturn], [replacement], new Date(tReturn.getTime() + 60_000)),
+    ).toEqual([
+      {
+        allocationId: 'a1',
+        owner: { applicationId: 'app' },
+        environmentId: 'env',
+        container: 'sk-web-1',
+        containerId: replacement.containerId,
+        state: 'running',
+        stopReason: null,
+        from: 'running',
+        changed: false,
+      },
+    ]);
+  });
+
+  it('carries forward state, stopReason, and observedAt across consecutive calls', () => {
+    const t0 = NOW;
+    const stopped = { ...running, state: 'exited' as const, stopReason: 'disk_limit' as const };
+    const [first] = observationChanges([allocation(null)], [stopped], t0);
+    expect(first).toEqual({
+      allocationId: 'a1',
+      owner: { applicationId: 'app' },
+      environmentId: 'env',
+      container: 'sk-web-1',
+      containerId: stopped.containerId,
+      state: 'exited',
+      stopReason: 'disk_limit',
+      from: null,
+      changed: true,
+    });
+
+    // Stopped replica disappears before the refresh interval, clearing stopReason.
+    const tMissing = new Date(t0.getTime() + 15_000);
+    const missingChanges = observationChanges(
+      [allocation({ state: first.state, stopReason: first.stopReason, observedAt: t0 })],
+      [],
+      tMissing,
+    );
+    expect(missingChanges).toEqual([
+      {
+        allocationId: 'a1',
+        owner: { applicationId: 'app' },
+        environmentId: 'env',
+        container: 'sk-web-1',
+        containerId: null,
+        state: 'missing',
+        stopReason: null,
+        from: 'exited',
+        changed: true,
+      },
+    ]);
+    const [missing] = missingChanges;
+
+    // Replica returns running before the refresh interval; 59,999 ms and 60,000 ms count from tReturn.
+    const tReturn = new Date(tMissing.getTime() + 15_000);
+    const replacement: ReportedContainer = { ...running, containerId: 'e'.repeat(64) };
+    const returnChanges = observationChanges(
+      [allocation({ state: missing.state, stopReason: missing.stopReason, observedAt: tMissing })],
+      [replacement],
+      tReturn,
+    );
+    expect(returnChanges).toEqual([
+      {
+        allocationId: 'a1',
+        owner: { applicationId: 'app' },
+        environmentId: 'env',
+        container: 'sk-web-1',
+        containerId: replacement.containerId,
+        state: 'running',
+        stopReason: null,
+        from: 'missing',
+        changed: true,
+      },
+    ]);
+    const [returned] = returnChanges;
+
+    const afterReturn = allocation({
+      state: returned.state,
+      stopReason: returned.stopReason,
+      observedAt: tReturn,
+    });
+    expect(
+      observationChanges([afterReturn], [replacement], new Date(tReturn.getTime() + 59_999)),
+    ).toEqual([]);
+    expect(
+      observationChanges([afterReturn], [replacement], new Date(tReturn.getTime() + 60_000)),
+    ).toEqual([
+      {
+        allocationId: 'a1',
+        owner: { applicationId: 'app' },
+        environmentId: 'env',
+        container: 'sk-web-1',
+        containerId: replacement.containerId,
+        state: 'running',
+        stopReason: null,
+        from: 'running',
+        changed: false,
+      },
+    ]);
+  });
 });
 
 describe('stop reasons (ADR 0022)', () => {

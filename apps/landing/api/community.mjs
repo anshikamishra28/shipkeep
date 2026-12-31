@@ -12,9 +12,6 @@ const allowedUser = (user) =>
   /^[a-z0-9-]{1,39}$/i.test(user.login) &&
   user.login.toLowerCase() !== 'samuelmbabhazi';
 
-// The page shows this many people, and their pictures only.
-const crew = 11;
-
 function category(labels, description) {
   if (labels.has('documentation')) return 'docs';
   if (
@@ -90,8 +87,7 @@ export function summarize(issues, merged, date) {
   return {
     stamp,
     tasks,
-    authors: authors.slice(0, crew),
-    people: authors.length,
+    authors,
     merged: changes.length,
     changes: changes.slice(0, 6),
     partialTasks: issues.total_count > issues.items.length,
@@ -150,10 +146,7 @@ async function current() {
 
 // Restrict the image origin, ids, dimensions, formats and payload. No third-party browser requests.
 export async function avatar(raw, data, request = fetch) {
-  if (
-    !/^[1-9]\d{0,14}$/.test(raw) ||
-    !data.authors.slice(0, crew).some((person) => String(person.userId) === raw)
-  )
+  if (!/^[1-9]\d{0,14}$/.test(raw) || !data.authors.some((person) => String(person.userId) === raw))
     return null;
   const res = await request('https://avatars.githubusercontent.com/u/' + raw + '?s=80', {
     signal: AbortSignal.timeout(3000),

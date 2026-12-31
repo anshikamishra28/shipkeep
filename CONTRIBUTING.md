@@ -43,6 +43,7 @@ Shipkeep is licensed under [Apache-2.0](LICENSE). By contributing, you agree tha
 - **Commits:** follow [Conventional Commits](https://www.conventionalcommits.org/), for example `feat(agent): validate volume names`. A commit hook enforces the format; the first line is at most 100 characters.
 - **Pull requests:** fill in the template: what changed, why, how it was tested, security considerations. Link the issue (`Closes #123`). Aim for fewer than 500 changed lines, excluding generated code.
 - **Security review:** changes that touch the agent, authentication, secrets, builds, RBAC or the agent action list need the `security-review` label and a maintainer's review.
+- **Checks:** a change made only of unit tests, documentation or the landing page skips the long tests on real containers, servers and browsers, which cannot see it (`tools/ci/needs-real-tests.sh`). Everything runs every night.
 - **Merging:** pull requests are squash-merged once checks pass and a maintainer approves.
 
 ## Rules that every change must respect
@@ -65,6 +66,19 @@ Dependencies must use one of these licenses: MIT, Apache-2.0, BSD-2/3, ISC or MP
 - Write the failing test first for domain logic. Unit tests live next to the code (`*.spec.ts`, `*_test.go`).
 - Integration tests use real PostgreSQL and Docker (Testcontainers), never mocks of them.
 - Anything that handles user or agent input gets malicious-input tests: path traversal, injection characters, oversized values.
+
+### Release-state example for application lists
+
+A deployment attempt can fail, be cancelled, or roll back while the previous release is still serving ([PR #913](https://github.com/shipkeepdev/shipkeep/pull/913)). When reviewing application list status logic (`applicationStatus` in `apps/web/src/app/dashboard/format.ts`), check the serving state and last attempt separately across these four cases:
+
+| Scenario                     | Deployment history (newest first)                        | Expected serving state                 | Expected last attempt                                                               |
+| ---------------------------- | -------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------- |
+| Initial failure              | `failed` (no prior success)                              | `failed` (no release serving yet)      | — (shown as the primary state)                                                      |
+| Success                      | `succeeded`                                              | `live`                                 | — (latest deployment is serving)                                                    |
+| Failed redeploy              | `failed` (non-recreate), then prior `succeeded`          | `live` (previous release still serves) | `failed`                                                                            |
+| Deliberately stopped release | `succeeded` (`stop: true`), after an earlier `succeeded` | `stopped`                              | — (or the latest `failed` / `cancelled` outcome if a later attempt did not succeed) |
+
+Historically, inferring the serving release from the 50-row deployments page meant a success older than 50 failed or cancelled attempts fell off the page; that 50-row history boundary was tracked in [issue #914](https://github.com/shipkeepdev/shipkeep/issues/914) and is now covered by the `serving` field on listed applications.
 
 ## Reference
 
@@ -96,7 +110,7 @@ DATABASE_URL=postgresql://shipkeep_app:shipkeep-dev-only@localhost:55432/shipkee
 MIGRATION_DATABASE_URL=postgresql://shipkeep:shipkeep@localhost:55432/shipkeep
 ```
 
-Changing only `SHIPKEEP_DEV_POSTGRES_PORT` is not enough: the API and the migrations connect through the two URLs, so if they still point at 5432 they will reach your other PostgreSQL (or nothing at all) instead of the development container. The passwords above are the local development defaults from `.env.example`; never use real credentials here. 
+Changing only `SHIPKEEP_DEV_POSTGRES_PORT` is not enough: the API and the migrations connect through the two URLs, so if they still point at 5432 they will reach your other PostgreSQL (or nothing at all) instead of the development container. The passwords above are the local development defaults from `.env.example`; never use real credentials here.
 
 ### Run an agent
 

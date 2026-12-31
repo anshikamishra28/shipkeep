@@ -5,6 +5,7 @@ import type {
   ApplicationHost,
   ApplicationRepository,
   ApplicationTarget,
+  ListedApplication,
   PendingConfigFile,
 } from '../domain/application';
 import type {
@@ -382,7 +383,7 @@ export interface ApplicationStore {
   automaticAddresses(
     application: Pick<Application, 'id' | 'organizationId'>,
   ): Promise<{ readonly hostname: string; readonly https: boolean }[]>;
-  list(target: ApplicationTarget): Promise<Application[]>;
+  list(target: ApplicationTarget): Promise<ListedApplication[]>;
   /**
    * The organization's nodes, not removed, with a placed replica of the application that their
    * agent last saw running. Node addresses never leave the domain check.

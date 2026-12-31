@@ -28,6 +28,7 @@ import {
   DeliveryApi,
   type Deployment,
   type EnvironmentRef,
+  type ListedApplication,
 } from './delivery-api';
 import { DetachedVolumes } from './detached-volumes';
 import { GithubApplicationForm } from './github-application-form';
@@ -244,7 +245,7 @@ export class ApplicationsPanel {
   readonly opened = input<string | undefined>();
   /** The application whose first deployment is being asked for, by name. */
   protected readonly launching = signal<string | null>(null);
-  protected readonly list = new Collection<Application>(() =>
+  protected readonly list = new Collection<ListedApplication>(() =>
     this.api.applications(this.environment()),
   );
   protected readonly form = new FormGroup({
@@ -321,7 +322,11 @@ export class ApplicationsPanel {
               latest: untracked(() => this.latest().get(app.id)),
               shown: untracked(() => this.shown().get(app.id)),
             };
-          return { id: app.id, latest: deployments.at(0), shown: applicationStatus(deployments) };
+          return {
+            id: app.id,
+            latest: deployments.at(0),
+            shown: applicationStatus(deployments, app.serving),
+          };
         }),
       ).then((rows) => {
         if (revision !== this.#revision) return;

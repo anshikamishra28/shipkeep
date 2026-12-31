@@ -108,6 +108,58 @@ describe('maintenance over HTTP', () => {
     expect(response.body).toMatchObject({ code });
   };
 
+  it('lists what the latest success of each application left, however many failed since (#914)', async () => {
+    const urls = {
+      live: await running('listed-live', []),
+      maintained: await running('listed-maintained', []),
+      stopped: await running('listed-stopped', []),
+    };
+    const copy = (application: string, count: number, change: object) =>
+      admin.query(
+        `INSERT INTO deployments SELECT (jsonb_populate_record(NULL::deployments, to_jsonb(d)
+           || jsonb_build_object('id', gen_random_uuid(), 'started_at', now(), 'finished_at', now())
+           || $3::jsonb)).*
+         FROM (SELECT * FROM deployments WHERE application_id = $1 LIMIT 1) d, generate_series(1, $2)`,
+        [application.split('/').at(-1), count, JSON.stringify(change)],
+      );
+    await copy(urls.maintained, 1, { plan_maintenance: 'enter' });
+    await copy(urls.stopped, 1, { plan_stop: true });
+    // More than the deployments of an application list, so that none that succeeded is among them.
+    for (const url of Object.values(urls)) {
+      await copy(url, 50, { state: 'failed', started_at: new Date(NOW.getTime() + 3_600_000) });
+      const { items } = (await fixture.get(`${url}/deployments`, 'owner').expect(200)).body as {
+        items: DeploymentBody[];
+      };
+      expect(new Set(items.map(({ state }) => state))).toEqual(new Set(['failed']));
+    }
+    await fixture
+      .post(`${fixture.environment}/applications`, 'owner', {
+        config: {
+          version: 1,
+          name: 'listed-new',
+          build: { type: 'image', image: 'ghcr.io/acme/billing:1' },
+          run: { port: 3000 },
+        },
+      })
+      .expect(201);
+
+    const listed = (
+      await fixture.get(`${fixture.environment}/applications`, 'environmentViewer').expect(200)
+    ).body as { items: { name: string; serving: unknown }[] };
+    expect(
+      Object.fromEntries(
+        listed.items
+          .filter(({ name }) => name.startsWith('listed-'))
+          .map(({ name, serving }) => [name, serving]),
+      ),
+    ).toEqual({
+      'listed-live': { stop: false, maintenance: null },
+      'listed-maintained': { stop: false, maintenance: 'enter' },
+      'listed-stopped': { stop: true, maintenance: null },
+      'listed-new': null,
+    });
+  });
+
   it('puts the page on the routes, keeps the replicas, and holds deployments until it ends', async () => {
     const application = await running('maintained-api', ['maintained.example.com']);
     await fixture

@@ -1,4 +1,4 @@
-import { type Deployment } from '../delivery/delivery-api';
+import { type Deployment, type ListedApplication } from '../delivery/delivery-api';
 import { type FleetNode } from '../fleet/fleet-api';
 
 /** Status colors of the design. */
@@ -35,10 +35,11 @@ export interface ApplicationStatus extends Status {
 }
 
 /**
- * What an application does now, from its deployments, newest first. One under way says what it
- * does. Otherwise the release that serves, the latest success, says whether the application is
- * live, stopped or in maintenance: a deployment cancelled, failed or rolled back after it changed
- * nothing, and only shows as the last outcome. With no success yet, the latest outcome is all.
+ * What an application does now, from its deployments, newest first, and from `serving`, the latest
+ * success, which the API gives with the application however old it is. A deployment under way says
+ * what it does. Otherwise the success says whether the application is live, stopped or in
+ * maintenance: a deployment cancelled, failed or rolled back after it changed nothing, and only
+ * shows as the last outcome. With no success yet, the latest outcome is all.
  */
 export function applicationStatus(
   deployments: readonly (Pick<Deployment, 'state'> & {
@@ -46,19 +47,21 @@ export function applicationStatus(
     readonly maintenance?: Deployment['maintenance'];
     readonly recreate?: boolean;
   })[],
+  serving: ListedApplication['serving'],
 ): ApplicationStatus | null {
   const latest = deployments.at(0);
   if (!latest) return null;
   const outcome = deploymentStatus(latest.state, latest.stop, latest.maintenance);
-  const finished = ['succeeded', 'failed', 'cancelled', 'rolled_back'].includes(latest.state);
-  const serving = deployments.find((deployment) => deployment.state === 'succeeded');
-  if (!finished || !serving) return { ...outcome, last: null };
+  // The applications are read before their deployments, so a success in the list is the newer one.
+  const success = deployments.find((deployment) => deployment.state === 'succeeded') ?? serving;
+  const ended = ['failed', 'cancelled', 'rolled_back'].includes(latest.state);
+  if (!ended || !success) return { ...outcome, last: null };
   // A failed recreate stopped the release before it (ADR 0038), and putting it back may have been
   // refused: nothing here says it serves again, so the failure is what shows.
   if (latest.state === 'failed' && latest.recreate) return { ...outcome, last: null };
   return {
-    ...deploymentStatus(serving.state, serving.stop, serving.maintenance),
-    last: serving === latest ? null : outcome.label,
+    ...deploymentStatus('succeeded', success.stop, success.maintenance),
+    last: outcome.label,
   };
 }
 

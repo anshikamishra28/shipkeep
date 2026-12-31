@@ -3092,7 +3092,7 @@ export type components = {
             readonly updatedAt: string;
         };
         readonly ApplicationListDto: {
-            readonly items: readonly components["schemas"]["ApplicationDto"][];
+            readonly items: readonly components["schemas"]["ListedApplicationDto"][];
         };
         readonly ApplicationMetricsDto: {
             /** @description CPU in use, in cores. */
@@ -4280,6 +4280,26 @@ export type components = {
             readonly privacy: components["schemas"]["LegalDocumentDto"] | null;
             /** @description The terms of service: every account accepts them, at sign-up and when they change. */
             readonly terms: components["schemas"]["LegalDocumentDto"] | null;
+        };
+        readonly ListedApplicationDto: {
+            readonly config: {
+                readonly [key: string]: unknown;
+            };
+            readonly configSha: string;
+            /** Format: date-time */
+            readonly createdAt: string;
+            readonly createdBy: string | null;
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            /** @description With source git: the repository whose shipkeep.yml is the application's configuration. */
+            readonly repository: components["schemas"]["ApplicationRepositoryDto"] | null;
+            /** @description The latest successful deployment, however many ended otherwise since: whether the application is live, stopped or in maintenance. Null while none has succeeded. */
+            readonly serving: components["schemas"]["ServingDeploymentDto"] | null;
+            /** @enum {string} */
+            readonly source: "image" | "git";
+            /** Format: date-time */
+            readonly updatedAt: string;
         };
         readonly LogCursorDto: {
             /**
@@ -5630,6 +5650,15 @@ export type components = {
         readonly ServerProviderName: "hetzner";
         readonly ServerProvidersListDto: {
             readonly items: readonly components["schemas"]["ServerProviderDto"][];
+        };
+        readonly ServingDeploymentDto: {
+            /**
+             * @description Set when it was a maintenance change (ADR 0025): after `enter` the application shows the maintenance page. Null otherwise.
+             * @enum {string|null}
+             */
+            readonly maintenance: "enter" | "leave" | null;
+            /** @description True when it stopped the application: nothing serves. */
+            readonly stop: boolean;
         };
         readonly SessionDto: {
             /** @description The name the account shows instead of its address; null when it has none. */

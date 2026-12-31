@@ -1,11 +1,13 @@
 // The contribution pages: the free issues with their filters, the crew and what was just merged.
-// The header, its menu and the theme are in site.js. Nothing is stored, and only this site is asked.
+// The header, its menu and the theme are in site.js. Nothing is stored, and only this site is asked:
+// on opening, every five minutes while the page is looked at, and on coming back to it.
 (() => {
   const $ = (id) => document.getElementById(id);
   const fr = document.documentElement.lang === 'fr';
   const t = (en, french) => (fr ? french : en);
   const gh = 'https://github.com/shipkeepdev/shipkeep/';
   const page = 8;
+  const [minute, every] = [60000, 300000];
   const topics = {
     ts: 'TypeScript',
     angular: 'Angular',
@@ -48,6 +50,16 @@
     for (const button of group.children)
       button.setAttribute('aria-pressed', String(button.value === value));
   };
+  // Newer lines take the place of the old ones, and the keyboard stays on the one it was on.
+  const fill = (list, nodes) => {
+    const key = (el) => el.href ?? el.value;
+    const at = list.contains(document.activeElement) && key(document.activeElement);
+    list.replaceChildren(...nodes);
+    if (at)
+      [...list.querySelectorAll('a, button')]
+        .find((el) => key(el) === at)
+        ?.focus({ preventScroll: true });
+  };
 
   // The numbers under the ship lead to the list they count, even followed before it is read.
   let level = 'all';
@@ -58,8 +70,11 @@
       follow();
     });
 
-  function board(tasks) {
+  // The filters are set once. A newer list goes through refill, and what was chosen stays.
+  let refill;
+  function board(first) {
     const chosen = { level: 'all', topic: 'all' };
+    let tasks = [];
     let limit = page;
     const words = () => $('query').value.trim().toLowerCase();
     const found = (topic) =>
@@ -71,8 +86,9 @@
       );
     const render = () => {
       const visible = found(chosen.topic);
-      $('results').replaceChildren(
-        ...visible
+      fill(
+        $('results'),
+        visible
           .slice(0, limit)
           .map((task) =>
             row('issues', task.id, task.title, [
@@ -102,15 +118,27 @@
       press(group, value);
       render();
     };
-    const present = Object.keys(topics).filter((topic) => tasks.some((x) => x.topic === topic));
-    for (const topic of ['all', ...present]) {
+    const area = (topic) => {
       const button = make('button', '', topic === 'all' ? t('All areas', 'Tout') : topics[topic]);
       button.type = 'button';
       button.value = topic;
       button.append(make('span', 'mono'));
-      $('areas').append(button);
-    }
-    press($('areas'), 'all');
+      return button;
+    };
+    refill = (newer) => {
+      tasks = newer;
+      // The chosen area keeps its button, even once its last issue is taken.
+      const present = Object.keys(topics).filter(
+        (topic) => topic === chosen.topic || tasks.some((task) => task.topic === topic),
+      );
+      fill($('areas'), ['all', ...present].map(area));
+      press($('areas'), chosen.topic);
+      // The issue the keyboard is on stays listed, even when newer ones push it down.
+      const at = document.activeElement.closest('#results a')?.href;
+      const place = found(chosen.topic).findIndex((task) => at === gh + 'issues/' + task.id);
+      limit = Math.max(limit, place + 1);
+      render();
+    };
     for (const [key, group] of [
       ['topic', $('areas')],
       ['level', $('levels')],
@@ -143,6 +171,7 @@
       choose('level', $('levels'), level);
     };
     $('filters').hidden = $('foot').hidden = false;
+    refill(first);
     follow();
   }
 
@@ -169,6 +198,15 @@
     return li;
   };
 
+  // A list that has not changed is left as it is on the page.
+  const seen = {};
+  const isNew = (name, list) => {
+    const before = seen[name];
+    seen[name] = JSON.stringify(list);
+    return seen[name] !== before;
+  };
+  const free = $('leaders').lastElementChild;
+
   function show(data) {
     const lists = [data.tasks, data.authors, data.changes];
     if (!lists.every(Array.isArray) || !Number.isFinite(Date.parse(data.stamp)))
@@ -182,23 +220,23 @@
       data.partialTasks,
     );
     $('shipped').textContent = some(data.merged, data.partialChanges);
-    $('crew').textContent = some(data.people, data.partialChanges);
+    $('crew').textContent = some(authors.length, data.partialChanges);
     $('status').textContent =
       t('Checked ', 'Relevé du ') +
       day(data.stamp, { dateStyle: 'medium', timeStyle: 'short' }) +
       ' UTC.';
-    board(tasks);
-    $('leaders').prepend(...authors.map(container));
-    const more = data.people - authors.length;
-    if (more > 0) $('others').prepend(t(`And ${more} more. `, `Et ${more} de plus. `));
+    if (isNew('tasks', tasks)) (refill ?? board)(tasks);
+    if (isNew('authors', authors)) fill($('leaders'), [...authors.map(container), free]);
+    if (!isNew('changes', changes)) return;
     const merged = changes.map((change) =>
       row('pull', change.id, change.title, [
         make('span', 'area', '@' + change.who),
         make('span', 'level', day(change.date, { day: 'numeric', month: 'short' })),
       ]),
     );
-    $('recent').replaceChildren(
-      ...(merged.length
+    fill(
+      $('recent'),
+      merged.length
         ? merged
         : [
             make(
@@ -206,28 +244,42 @@
               'wait',
               t('Nothing merged yet: yours could be the first.', 'Rien pour le moment : à vous.'),
             ),
-          ]),
+          ],
     );
   }
 
-  fetch('/api/community', { signal: AbortSignal.timeout(8500) })
-    .then((res) => {
-      if (!res.ok) throw new Error('No list');
-      return res.json();
-    })
-    .then(show)
-    .catch(() => {
-      for (const id of ['total', 'beginners', 'shipped', 'crew']) $(id).textContent = '–';
-      for (const id of ['results', 'recent'])
-        $(id).replaceChildren(
-          make(
-            'li',
-            'wait',
-            t(
-              'The list cannot be read right now.',
-              'La liste ne peut pas être lue pour le moment.',
-            ),
-          ),
-        );
-    });
+  function fail() {
+    // A list already shown stays, with the time it was checked.
+    if (refill) return;
+    for (const id of ['total', 'beginners', 'shipped', 'crew']) $(id).textContent = '–';
+    for (const id of ['results', 'recent'])
+      $(id).replaceChildren(
+        make(
+          'li',
+          'wait',
+          t('The list cannot be read right now.', 'La liste ne peut pas être lue pour le moment.'),
+        ),
+      );
+  }
+
+  let asked = 0;
+  let timer;
+  function read() {
+    clearTimeout(timer);
+    timer = setTimeout(read, every);
+    // A page nobody looks at asks for nothing more: it reads the list when it is looked at again.
+    if (asked && document.hidden) return;
+    asked = Date.now();
+    fetch('/api/community', { signal: AbortSignal.timeout(8500) })
+      .then((res) => {
+        if (!res.ok) throw new Error('No list');
+        return res.json();
+      })
+      .then(show)
+      .catch(fail);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && Date.now() - asked >= minute) read();
+  });
+  read();
 })();

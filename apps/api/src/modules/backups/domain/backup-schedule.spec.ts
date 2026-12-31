@@ -126,6 +126,20 @@ describe('a run that comes twice', () => {
     expect(ranJustNow({ lastRunAt: ago(-HOUR) }, NOW)).toBe(false);
     expect(ranJustNow({ lastRunAt: at('2031-01-01T00:00:00Z') }, NOW)).toBe(false);
   });
+
+  it.each([
+    { offsetMs: 599_999, expected: true },
+    { offsetMs: 600_000, expected: false },
+    { offsetMs: 600_001, expected: false },
+    { offsetMs: -599_999, expected: true },
+    { offsetMs: -600_000, expected: false },
+    { offsetMs: -600_001, expected: false },
+  ])(
+    'treats offset $offsetMs ms as ranJustNow=$expected at the ten-minute boundary',
+    ({ offsetMs, expected }) => {
+      expect(ranJustNow({ lastRunAt: ago(offsetMs) }, NOW)).toBe(expected);
+    },
+  );
 });
 
 describe('why a run was skipped', () => {

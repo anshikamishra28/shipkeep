@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { parseShipkeepConfig, validateShipkeepConfig } from './validate.js';
+import { MAX_CONFIG_BYTES, parseShipkeepConfig, validateShipkeepConfig } from './validate.js';
 
 const fixtures = join(import.meta.dirname, '..', '..', 'fixtures');
 
@@ -57,6 +57,24 @@ describe('parseShipkeepConfig', () => {
     if (!result.ok) expect(result.issues[0]?.message).toContain('bytes');
   });
 
+  it('measures the input limit in UTF-8 bytes rather than characters', () => {
+    const header = 'version: 1\nname: api\nbuild:\n  type: dockerfile\nrun:\n  port: 3000\n# ';
+    const count = Math.floor(MAX_CONFIG_BYTES * 0.75);
+    const multibyte = `${header}${'é'.repeat(count)}\n`;
+    const ascii = `${header}${'e'.repeat(count)}\n`;
+
+    expect(multibyte.length).toBeLessThanOrEqual(MAX_CONFIG_BYTES);
+    expect(ascii.length).toBe(multibyte.length);
+    expect(new TextEncoder().encode(multibyte).length).toBeGreaterThan(MAX_CONFIG_BYTES);
+
+    const rejected = parseShipkeepConfig(multibyte);
+    expect(rejected).toEqual({
+      ok: false,
+      issues: [{ path: '', message: `document exceeds ${String(MAX_CONFIG_BYTES)} bytes` }],
+    });
+    expect(parseShipkeepConfig(ascii)).toMatchObject({ ok: true });
+  });
+
   it('keeps YAML 1.1 booleans as strings', () => {
     const result = parseShipkeepConfig(
       'version: 1\nname: api\nbuild:\n  type: dockerfile\nrun:\n  port: 1\nenv:\n  FLAG: yes\n',
@@ -84,5 +102,22 @@ describe('validateShipkeepConfig', () => {
     expect(validateShipkeepConfig(null).ok).toBe(false);
     expect(validateShipkeepConfig('version: 1').ok).toBe(false);
     expect(validateShipkeepConfig([]).ok).toBe(false);
+  });
+
+  it('accepts a 128-character Dockerfile stage name and rejects 129', () => {
+    const configWithTarget = (target: string) => ({
+      version: 1,
+      name: 'shop-api',
+      build: { type: 'dockerfile', target },
+      run: { port: 3001 },
+    });
+
+    expect(validateShipkeepConfig(configWithTarget('a'.repeat(128)))).toMatchObject({ ok: true });
+
+    const tooLong = validateShipkeepConfig(configWithTarget('a'.repeat(129)));
+    expect(tooLong.ok).toBe(false);
+    if (!tooLong.ok) {
+      expect(tooLong.issues.some((issue) => issue.path === '/build/target')).toBe(true);
+    }
   });
 });

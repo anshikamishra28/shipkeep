@@ -56,7 +56,7 @@ const COLUMNS =
           } @else {
             @for (a of store.applications(); track a.id) {
               @let last = a.deployments.at(0);
-              @let s = status(a.deployments);
+              @let s = status(a.deployments, a.serving);
               <div
                 [class]="
                   columns +

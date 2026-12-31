@@ -305,8 +305,29 @@ export class ApplicationDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
+export class ServingDeploymentDto {
+  @ApiProperty({ description: 'True when it stopped the application: nothing serves.' })
+  stop!: boolean;
+  @ApiProperty({
+    type: String,
+    enum: ['enter', 'leave'],
+    nullable: true,
+    description:
+      'Set when it was a maintenance change (ADR 0025): after `enter` the application shows the maintenance page. Null otherwise.',
+  })
+  maintenance!: 'enter' | 'leave' | null;
+}
+export class ListedApplicationDto extends ApplicationDto {
+  @ApiProperty({
+    type: ServingDeploymentDto,
+    nullable: true,
+    description:
+      'The latest successful deployment, however many ended otherwise since: whether the application is live, stopped or in maintenance. Null while none has succeeded.',
+  })
+  serving!: ServingDeploymentDto | null;
+}
 export class ApplicationListDto {
-  @ApiProperty({ type: [ApplicationDto] }) items!: ApplicationDto[];
+  @ApiProperty({ type: [ListedApplicationDto] }) items!: ListedApplicationDto[];
 }
 
 export class CloneEnvironmentDto {

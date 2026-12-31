@@ -25,6 +25,30 @@ describe('dockerfileFacts', () => {
     });
   });
 
+  it('keeps stage variables, unknown ports and volumes isolated across sibling stages', () => {
+    const sharedStages = [
+      'FROM scratch AS base',
+      'ENV PORT=8080',
+      'VOLUME /shared',
+      'FROM base AS tools',
+      'ENV PORT=9090',
+      'EXPOSE 9090 $UNRESOLVED',
+      'VOLUME /tools',
+    ];
+
+    expect(facts(...sharedStages, 'FROM base AS prod', 'EXPOSE $PORT', 'VOLUME /data')).toEqual({
+      ports: [8080],
+      unknownPort: false,
+      volumes: ['/shared', '/data'],
+    });
+
+    expect(facts(...sharedStages, 'FROM tools AS prod', 'EXPOSE $PORT', 'VOLUME /data')).toEqual({
+      ports: [9090],
+      unknownPort: true,
+      volumes: ['/shared', '/tools', '/data'],
+    });
+  });
+
   it('joins continued lines, comments between them left out', () => {
     expect(facts('FROM scratch', 'EXPOSE 80 \\', '  # the API', '', '  8080').ports).toEqual([
       80, 8080,
@@ -36,6 +60,77 @@ describe('dockerfileFacts', () => {
       facts('ARG PORT=3000', 'FROM scratch', 'ARG PORT', 'ENV OLD 5000', 'EXPOSE $PORT $OLD').ports,
     ).toEqual([3000, 5000]);
     expect(facts('FROM scratch', 'EXPOSE ${PORT:-8080}').ports).toEqual([8080]);
+  });
+
+  it('expands all assignments in one ENV instruction against the previous values', () => {
+    expect(
+      facts('FROM scratch', 'ENV PORT=8080', 'ENV PORT=9090 PUBLIC=$PORT', 'EXPOSE $PUBLIC $PORT'),
+    ).toEqual({
+      ports: [8080, 9090],
+      unknownPort: false,
+      volumes: [],
+    });
+
+    // A separate ENV instruction sees the updated PORT.
+    expect(
+      facts(
+        'FROM scratch',
+        'ENV PORT=8080',
+        'ENV PORT=9090',
+        'ENV PUBLIC=$PORT',
+        'EXPOSE $PUBLIC $PORT',
+      ),
+    ).toEqual({
+      ports: [9090],
+      unknownPort: false,
+      volumes: [],
+    });
+
+    // Legacy single-variable ENV still expands against the current variables.
+    expect(facts('FROM scratch', 'ENV PORT 8080', 'ENV PUBLIC $PORT', 'EXPOSE $PUBLIC')).toEqual({
+      ports: [8080],
+      unknownPort: false,
+      volumes: [],
+    });
+
+    // An assignment whose new value cannot be resolved clears any stale value instead of keeping it.
+    expect(
+      facts('FROM scratch', 'ENV PUBLIC=8080', 'ENV PREFIX= PUBLIC=${PREFIX}80', 'EXPOSE $PUBLIC'),
+    ).toEqual({
+      ports: [],
+      unknownPort: true,
+      volumes: [],
+    });
+  });
+
+  it('reports an unknown port when a variable was set to an unresolved value', () => {
+    for (const lines of [
+      ['FROM scratch', 'ENV C=${A}9', 'ENV D=${C:-5}', 'EXPOSE $D'],
+      ['FROM scratch', 'ENV PORT 8080', 'ENV PORT ${X}90', 'EXPOSE $PORT'],
+      ['FROM scratch', 'ARG PORT=8080', 'ARG PORT=${X}90', 'EXPOSE $PORT'],
+      ['FROM scratch AS base', 'ENV C=${A}9', 'FROM base', 'ENV D=${C:-5}', 'EXPOSE $D'],
+      ['ARG C=${A}9', 'FROM scratch', 'ARG C', 'ENV D=${C:-5}', 'EXPOSE $D'],
+    ]) {
+      expect(facts(...lines)).toEqual({
+        ports: [],
+        unknownPort: true,
+        volumes: [],
+      });
+    }
+
+    // A name never set keeps its default.
+    expect(facts('FROM scratch', 'EXPOSE ${PORT:-3000}')).toEqual({
+      ports: [3000],
+      unknownPort: false,
+      volumes: [],
+    });
+
+    // A later assignment that resolves makes the name known again.
+    expect(facts('FROM scratch', 'ENV C=${A}9', 'ENV C=7000', 'EXPOSE $C')).toEqual({
+      ports: [7000],
+      unknownPort: false,
+      volumes: [],
+    });
   });
 
   it('says that a port is unknown rather than guess it', () => {

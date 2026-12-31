@@ -248,6 +248,43 @@ describe('applications panel', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('shows what serves when no deployment it read succeeded (#914)', async () => {
+    const api = {
+      applications: vi.fn(() =>
+        Promise.resolve([
+          { ...app('a1', 'shop'), serving: { stop: false, maintenance: null } },
+          { ...app('b1', 'blog'), serving: { stop: true, maintenance: null } },
+        ]),
+      ),
+      deployments: vi.fn(() =>
+        Promise.resolve(
+          Array.from({ length: 50 }, (_, n) => ({
+            id: `d${String(n)}`,
+            state: 'cancelled',
+            stop: false,
+            maintenance: null,
+            startedAt: '2026-12-21T15:00:00Z',
+            finishedAt: '2026-12-21T15:00:01Z',
+          })),
+        ),
+      ),
+    };
+    TestBed.configureTestingModule({
+      imports: [ApplicationsPanel],
+      providers: [provideRouter([]), { provide: DeliveryApi, useValue: api }],
+    });
+    TestBed.inject(I18n).use('en');
+    const fixture = TestBed.createComponent(ApplicationsPanel);
+    fixture.componentRef.setInput('environment', env('01900000-0000-7000-8000-00000000000a'));
+    await fixture.whenStable();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent;
+    expect(text).toContain('live');
+    expect(text).toContain('stopped');
+    expect(text.match(/last deployment: cancelled/g)).toHaveLength(2);
+  });
+
   it('follows a running deployment until it ends', async () => {
     vi.useFakeTimers();
     try {

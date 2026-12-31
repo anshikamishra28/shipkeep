@@ -3,6 +3,7 @@ import { Injectable } from '@angular/core';
 import { type Schema, WorkspaceApi } from '../workspace/workspace-api';
 
 export type Application = Schema<'ApplicationDto'>;
+export type ListedApplication = Schema<'ListedApplicationDto'>;
 export type Deployment = Schema<'DeploymentDto'>;
 export type SecretMetadata = Schema<'SecretDto'>;
 export type DomainStatus = Schema<'DomainDto'>;
@@ -40,7 +41,7 @@ export interface EnvironmentRef {
 /** Applications, deployments and write-only secrets of an environment. */
 @Injectable({ providedIn: 'root' })
 export class DeliveryApi extends WorkspaceApi {
-  async applications(environment: EnvironmentRef): Promise<readonly Application[]> {
+  async applications(environment: EnvironmentRef): Promise<readonly ListedApplication[]> {
     return (
       await this.required(() =>
         this.client.GET(

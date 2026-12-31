@@ -18,6 +18,41 @@ describe('the lines of a change', () => {
     ]);
   });
 
+  it('edits one copy of a repeated line without marking the earlier copy changed', () => {
+    const before = [
+      'service: api',
+      '  port: 3000',
+      '--- marker ---',
+      'service: worker',
+      '  port: 3000',
+    ].join('\n');
+    const after = [
+      'service: api',
+      '  port: 3000',
+      '--- marker ---',
+      'service: worker',
+      '  port: 4000',
+    ].join('\n');
+
+    const forward = lineDiff(before, after);
+    expect(forward).toContainEqual({ kind: 'same', text: '--- marker ---' });
+    expect(forward.filter((line) => line.kind === 'removed')).toEqual([
+      { kind: 'removed', text: '  port: 3000' },
+    ]);
+    expect(forward.filter((line) => line.kind === 'added')).toEqual([
+      { kind: 'added', text: '  port: 4000' },
+    ]);
+
+    const reversed = lineDiff(after, before);
+    expect(reversed).toContainEqual({ kind: 'same', text: '--- marker ---' });
+    expect(reversed.filter((line) => line.kind === 'removed')).toEqual([
+      { kind: 'removed', text: '  port: 4000' },
+    ]);
+    expect(reversed.filter((line) => line.kind === 'added')).toEqual([
+      { kind: 'added', text: '  port: 3000' },
+    ]);
+  });
+
   it('keeps apart changes far from each other, and joins close ones', () => {
     const before = Array.from({ length: 30 }, (_, index) => `l${String(index)}`);
     const after = [...before];

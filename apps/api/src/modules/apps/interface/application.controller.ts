@@ -95,7 +95,9 @@ export class ApplicationController {
     @Param() path: ApplicationEnvironmentPathDto,
   ): Promise<ApplicationListDto> {
     const items = await this.applications.list(resourceContext(request), target(path));
-    return { items: items.map(applicationDto) };
+    return {
+      items: items.map((item) => Object.assign(applicationDto(item), { serving: item.serving })),
+    };
   }
 
   @Post(APPLICATIONS)
