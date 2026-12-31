@@ -504,11 +504,12 @@ describe('the shipkeep CLI against the API', () => {
       new RegExp(`database +orders-db +- +20[0-9: -]+UTC +hand +3Gi +${id} +succeeded`),
     );
     expect(listed).toMatch(new RegExp(`volume +data +files +20[0-9: -]+UTC .*${ofVolume.id}`));
-    expect(
-      expectOk(await cli(['backup', 'list', '--deleted', ...target]))
-        .stdout.trim()
-        .split('\n'),
-    ).toHaveLength(1);
+    const unmatched = await cli(['backup', 'list', '--deleted', ...target]);
+    expect({ code: unmatched.code, stderr: unmatched.stderr }).toEqual({
+      code: 0,
+      stderr: 'No backups match these filters.\n',
+    });
+    expect(unmatched.stdout.trim().split('\n')).toHaveLength(1);
     expect(
       expectOk(await cli(['backup', 'remove', ofVolume.id, '--confirm', 'data', ...target])).stdout,
     ).toBe('Backup of data removed. Its archive stays in the bucket acme-backups.\n');
@@ -532,7 +533,12 @@ describe('the shipkeep CLI against the API', () => {
     expect(
       expectOk(await cli(['backup', 'remove', id, '--confirm', 'orders-db', ...target])).stdout,
     ).toBe('Backup of orders-db removed. Its archive is deleted from the bucket acme-backups.\n');
-    expect(expectOk(await cli(['backup', 'list', ...target])).stdout).not.toContain(id);
+    const emptied = await cli(['backup', 'list', ...target]);
+    expect({ code: emptied.code, stderr: emptied.stderr }).toEqual({
+      code: 0,
+      stderr: 'No backups in this environment.\n',
+    });
+    expect(emptied.stdout).not.toContain(id);
     expectOk(await cli(['backup', 'schedule', 'orders-db', '--remove', ...target]));
   }, 30_000);
 
