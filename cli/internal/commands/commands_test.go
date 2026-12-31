@@ -507,10 +507,26 @@ func TestReadAllDropsOnlyTheLastLineEnding(t *testing.T) {
 
 func TestHelpIsShownWhenItIsAsked(t *testing.T) {
 	t.Parallel()
+	wantLines := []string{
+		"Usage: shipkeep <command> [flags]",
+		"  login                       Save a control plane address and an API token",
+		"  logs APPLICATION            Show the latest lines an application wrote, and the new ones with --follow",
+		"  db show DATABASE            Show a database, its address and how an application refers to it",
+		"  backup restore BACKUP_ID    Restore a backup into a new database, or in place with --in-place",
+		"Commands that reach an environment take --org, --project and --env, or",
+		"SHIPKEEP_ORG, SHIPKEEP_PROJECT and SHIPKEEP_ENV. SHIPKEEP_URL and SHIPKEEP_TOKEN",
+		"replace the saved login, for automation.",
+	}
 	for _, arg := range []string{"help", "-h", "--help"} {
 		h := newHarness(t, func(http.ResponseWriter, *http.Request) {})
-		if code := h.run(arg); code != 0 || h.out.String() != usage || h.err.Len() != 0 {
+		if code := h.run(arg); code != 0 || h.err.Len() != 0 {
 			t.Errorf("%s: exit %d, stderr %q", arg, code, h.err)
+			continue
+		}
+		for _, line := range wantLines {
+			if !strings.Contains(h.out.String(), line+"\n") {
+				t.Errorf("%s: stdout does not contain %q", arg, line)
+			}
 		}
 	}
 	// In the place of a name, -h asks for the command's flags.

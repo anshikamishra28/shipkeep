@@ -77,8 +77,19 @@ replace the saved login, for automation.
 var usage = func() string {
 	var text strings.Builder
 	text.WriteString("Usage: shipkeep <command> [flags]\n\n")
-	for _, command := range Commands {
-		fmt.Fprintf(&text, "  %-18s %s\n", command.Name, command.Summary)
+	commandNames := make([]string, len(Commands))
+	commandWidth := 0
+	for i, command := range Commands {
+		commandNames[i] = command.Name
+		if command.Args != "" {
+			commandNames[i] += " " + command.Args
+		}
+		if len(commandNames[i]) > commandWidth {
+			commandWidth = len(commandNames[i])
+		}
+	}
+	for i, command := range Commands {
+		fmt.Fprintf(&text, "  %-*s %s\n", commandWidth, commandNames[i], command.Summary)
 	}
 	text.WriteString("\n" + usageFooter)
 	return text.String()
