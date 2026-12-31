@@ -97,14 +97,17 @@ func TestEnginesAreTheOnesTheControlPlaneOffers(t *testing.T) {
 			map[string]any{"id": "mysql", "name": "MySQL", "license": "GPL-2.0", "minMemoryBytes": 512 << 20, "minDiskBytes": 1 << 30, "versions": []any{map[string]any{"major": "9.7"}, map[string]any{"major": "8.4"}}},
 			map[string]any{"id": "redis", "name": "Redis", "license": "AGPL-3.0", "minMemoryBytes": 512 << 20, "minDiskBytes": 1 << 30, "dataMemoryPercent": 33, "versions": []any{map[string]any{"major": "8.2"}}},
 			map[string]any{"id": "later\x1b[31m", "license": "MIT", "minMemoryBytes": 256 << 20, "versions": []any{}},
+			map[string]any{"id": "newer", "license": "MIT", "minMemoryBytes": 256 << 20},
 		}})
 	})
 	if code := h.run(dbArgs("engines")...); code != 0 {
 		t.Fatalf("exit %d: %s", code, h.err.String())
 	}
 	lines := strings.Split(strings.TrimSpace(h.out.String()), "\n")
-	if len(lines) != 4 || strings.Join(strings.Fields(lines[1]), " ") != "mysql 9.7, 8.4 512Mi 1Gi - GPL-2.0" ||
-		strings.Join(strings.Fields(lines[2]), " ") != "redis 8.2 512Mi 1Gi 33 % of it AGPL-3.0" || strings.Contains(lines[3], "\x1b") {
+	if len(lines) != 5 || strings.Join(strings.Fields(lines[1]), " ") != "mysql 9.7, 8.4 512Mi 1Gi - GPL-2.0" ||
+		strings.Join(strings.Fields(lines[2]), " ") != "redis 8.2 512Mi 1Gi 33 % of it AGPL-3.0" ||
+		strings.Join(strings.Fields(lines[3]), " ") != "later[31m - 256Mi 0Mi - MIT" ||
+		strings.Join(strings.Fields(lines[4]), " ") != "newer - 256Mi 0Mi - MIT" || strings.Contains(lines[3], "\x1b") {
 		t.Fatalf("engines = %q", h.out.String())
 	}
 }

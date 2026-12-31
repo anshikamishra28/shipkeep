@@ -167,16 +167,20 @@ func (a *App) dbEngines(ctx context.Context, args []string) error {
 	table := tabwriter.NewWriter(a.Out, 0, 4, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "ENGINE\tVERSIONS\tLEAST MEMORY\tLEAST DISK\tDATA IN MEMORY\tLICENSE")
 	for _, item := range answer.Items {
-		versions := make([]string, 0, len(item.Versions))
-		for _, version := range item.Versions {
-			versions = append(versions, client.Clean(version.Major))
+		versions := "-"
+		if len(item.Versions) > 0 {
+			majors := make([]string, 0, len(item.Versions))
+			for _, version := range item.Versions {
+				majors = append(majors, client.Clean(version.Major))
+			}
+			versions = strings.Join(majors, ", ")
 		}
 		data := "-"
 		if item.DataMemoryPercent != nil {
 			data = fmt.Sprintf("%d %% of it", *item.DataMemoryPercent)
 		}
 		_, _ = fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n",
-			client.Clean(item.ID), strings.Join(versions, ", "), binarySize(item.MinMemoryBytes), binarySize(item.MinDiskBytes), data, client.Clean(item.License))
+			client.Clean(item.ID), versions, binarySize(item.MinMemoryBytes), binarySize(item.MinDiskBytes), data, client.Clean(item.License))
 	}
 	if err := table.Flush(); err != nil {
 		return fmt.Errorf("write the table: %w", err)
